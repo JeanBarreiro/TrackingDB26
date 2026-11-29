@@ -1,5 +1,5 @@
 from psycopg import sql
-
+from datetime import datetime, timezone
 from models.db import connection, table, normalize_record
 
 
@@ -161,6 +161,10 @@ def get_current_location(vehicle_id):
 
 # ------------------------------------------
 def create_vehicle(payload):
+    payload = {
+        **payload,
+        "created_at": datetime.now(timezone.utc).replace(tzinfo=None)
+    }
 
     fields = list(payload)
 
@@ -171,7 +175,6 @@ def create_vehicle(payload):
             LOCK TABLE public.vehicle IN EXCLUSIVE MODE
         """)
 
-        # Find the next available vehicle ID
         cur.execute("""
             SELECT COALESCE(MAX(vehicle_id), 0) + 1 AS next_id
             FROM public.vehicle
@@ -179,7 +182,6 @@ def create_vehicle(payload):
 
         next_id = cur.fetchone()["next_id"]
 
-        # Add vehicle_id to the INSERT fields
         fields.insert(0, "vehicle_id")
 
         values = [
@@ -219,7 +221,9 @@ def create_vehicle(payload):
 
     return normalize_record(vehicle)
 
+
 # ------------------------------------------------------
+
 def update_vehicle(vehicle_id, payload):
 
     assignments = []
@@ -234,6 +238,13 @@ def update_vehicle(vehicle_id, payload):
         )
 
         values.append(value)
+
+    assignments.append(
+        sql.SQL(
+            "created_at = COALESCE(created_at, "
+            "CURRENT_TIMESTAMP AT TIME ZONE 'UTC')"
+        )
+    )
 
     query = sql.SQL("""
         UPDATE {}
